@@ -1,0 +1,26 @@
+{
+  "name": "counties",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && node scripts/build.ts",
+    "test": "node --test --test-concurrency=3 tests/*.test.ts tests/counties-engine-locks.browser.ts tests/counties-recovery.browser.ts",
+    "test:browser": "node --test tests/browser.smoke.ts tests/learning-order.browser.ts"
+  },
+  "dependencies": {
+    "damerau-levenshtein": "1.0.8",
+    "ts-fsrs": "5.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.2.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3"
+  }
+}

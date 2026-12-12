@@ -1,0 +1,133 @@
+.site-tools, .site-nav {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+}
+
+.site-tools { flex-wrap: wrap; }
+
+.site-nav a {
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+  padding-block: .55rem;
+}
+
+.site-nav a[aria-current="page"], .site-nav a:hover {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: .3em;
+}
+
+.stats-content { display: grid; gap: 1.65rem; margin-block-start: 1.2rem; min-inline-size: 0; }
+
+/* The rest of the app remains light; Stats follows the system palette. */
+@media (prefers-color-scheme: dark) {
+  :root:has(#trainer[data-screen='stats']) {
+    color-scheme: dark;
+    color: #e7ede8;
+    background: #19221e;
+    --muted: #abbab0;
+    --paper: #19221e;
+    --rule: #3b4a42;
+    --tray: #29372f;
+    --accent: #a7d3b9;
+    --focus: #9bcde3;
+    --correct: #9ad0ae;
+  }
+}
+
+.stats-progress {
+  --progress-idle: light-dark(#dae2db, #3e4c44);
+  --progress-learning: light-dark(#6488a6, #799fc1);
+  --progress-learnt: light-dark(#36745a, #a0cbae);
+  display: grid;
+  gap: .7rem;
+  min-inline-size: 0;
+  padding-block-end: .9rem;
+  border-block-end: 1px solid var(--rule);
+}
+.stats-progress h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.stats-progress h4 { margin: 0; font-size: .875rem; font-weight: 650; }
+.stats-progress > .stats-progress__scope h4 { font-size: 1rem; }
+.stats-progress__scope { display: grid; gap: .25rem; }
+.stats-progress__bar { display: flex; block-size: .5rem; overflow: hidden; border-radius: 999px; }
+.stats-progress > .stats-progress__scope .stats-progress__bar { block-size: .75rem; }
+.stats-progress__segment { background: var(--progress-idle); }
+.stats-progress__segment[data-status='Learning'] { background: var(--progress-learning); }
+.stats-progress__segment[data-status='Learnt'] { background: var(--progress-learnt); }
+.stats-progress__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .15rem .65rem;
+  font-size: .75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.stats-progress__counts strong { color: inherit; font-weight: 700; }
+
+.stats-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem 1.3rem;
+  margin: 0;
+  padding-block-end: .8rem;
+  border-bottom: 1px solid var(--rule);
+}
+.stats-summary div { display: flex; flex-direction: column-reverse; }
+.stats-summary dt { font-size: .8125rem; color: var(--muted); }
+.stats-summary dd { margin: 0; font-size: 1.4rem; font-weight: 700; }
+.stats-calendars { display: grid; gap: 1.4rem; min-inline-size: 0; }
+.stats-calendars .review-heatmap { --review-heatmap-color-scheme: inherit; max-inline-size: 26rem; background: transparent; }
+.stats-calendars .review-heatmap__page { min-block-size: 2.5rem; }
+
+.stats-table { inline-size: 100%; border-collapse: collapse; table-layout: fixed; font-size: .9rem; }
+.stats-table caption { text-align: start; font-size: 1rem; font-weight: 700; margin-block-end: .4rem; }
+.stats-table :is(th, td) { text-align: start; border-bottom: 1px solid var(--rule); padding: .4rem .3rem; vertical-align: middle; overflow-wrap: break-word; }
+.stats-table thead th { color: var(--muted); font-size: .75rem; font-weight: 600; }
+.stats-table tbody th { font-weight: 600; }
+.stats-table :is(th, td):first-child { padding-inline-start: 0; }
+.stats-table :is(th, td):last-child { padding-inline-end: 0; }
+.stats-table--counties th:first-child { inline-size: 27%; }
+.stats-table--counties th:nth-child(2) { inline-size: 19%; }
+.stats-table--counties th:nth-child(3), .stats-table--counties th:nth-child(4) { inline-size: 17%; }
+.stats-table--counties :is(th, td):is(:nth-child(3), :nth-child(4)) { text-align: center; }
+.stats-table--counties thead th:has(.stats-sort) { padding-inline: 0; }
+.stats-sort {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  line-height: 1.15;
+}
+.stats-sort:hover { background: var(--tray); }
+.stats-table--counties [aria-sort] .stats-sort { color: var(--accent); }
+.stats-status { color: var(--muted); }
+.stats-status[data-status='Learning'] { color: inherit; }
+.stats-status[data-status='Learnt'] { color: var(--correct, #166345); font-weight: 650; }
+.stats-table td, .stats-summary dd { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 560px) {
+  .stats-sort { flex-direction: column; gap: .1rem; }
+}
+
+@media (max-width: 400px) {
+  .stats-summary { gap: .45rem .55rem; }
+  .stats-table { font-size: .8125rem; }
+  .stats-table :is(th, td) { padding-inline: .22rem; }
+  .stats-table--counties th:first-child { inline-size: 25%; }
+  .stats-table--counties th:nth-child(2) { inline-size: 20%; }
+  .stats-table--counties th:nth-child(3) { inline-size: 22%; }
+  .stats-table--counties th:nth-child(4) { inline-size: 16%; }
+  .stats-table--counties :is(th, td):nth-child(2) { padding-inline: .125rem; }
+  .stats-table--counties :is(tbody th, .stats-status, time) { font-size: .75rem; }
+}
+
+.stats-credits { color: var(--muted); font-size: .75rem; }
+.stats-credits a { color: inherit; text-underline-offset: .15em; }

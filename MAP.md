@@ -1,0 +1,12 @@
+# Map data and licence
+
+**Contains OS data © Crown copyright and database right 2026.**
+
+The county map is based on Ordnance Survey [Boundary-Line OpenData](https://www.ordnancesurvey.co.uk/products/boundary-line), October 2026 release, distributed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). That licence permits copying, adapting, and redistributing the map data, including with a public source repository or hosted app. See [OS OpenData's attribution guidance](https://www.ordnancesurvey.co.uk/opendata). The data licence is independent of the app code licence.
+
+## Source and processing
+
+- Official [OS download listing](https://api.os.uk/downloads/v1/products/BoundaryLine/downloads): `bdline_essh_gb.zip`, `2026-10`, MD5 `8ae4efb798d5762dcb2989212ef11d6d`. Source layer: `Data/Supplementary_Ceremonial/Boundary-line-ceremonial-counties_region.shp`. This is the ceremonial layer, not the administrative or historical county layer. The separately linked ceremonial ZIP in the OS help pages is an older, different snapshot.
+- Selected the 48 English areas by name against the [OS ceremonial counties guide](https://docs.os.uk/os-downloads/products/areas-and-zones-portfolio/boundary-line/guide-to-ceremonial-county-boundaries) and checked key definitions against the [Lieutenancies Act 1997, Schedule 1](https://www.legislation.gov.uk/ukpga/1997/23/schedule/1). Bristol and Rutland remain distinct, the Isles of Scilly are part of Cornwall, and Stockton-on-Tees is split across County Durham and North Yorkshire.
+- For display, tiny source seams were cleaned and shared boundaries simplified using a 40 m Douglas–Peucker tolerance. Small detached islands dropped during simplification were restored. For the City of London, the more detailed same-release local authority geometry (`E09000001` in `Data/GB/district_borough_unitary_region.shp`) replaces the simplified City geometry and the matching interior ring of Greater London. The City is a separate hit area and does not overlap Greater London.
+- Shapes use north-up British National Grid (EPSG:27700), in kilometres from a local origin: `x = (easting − 75000) / 1000`, `y = (670000 − northing) / 1000`. Use SVG `fill-rule="evenodd"` to preserve holes. County anchors are inside their largest polygon component. Some tidal water is included in the OS source. The simplified map is intended for learning, not legal boundary or land-area measurement.

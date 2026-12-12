@@ -1,0 +1,114 @@
+.county-map {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.county-map > svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  outline: none; /* Restore the ring below for keyboard focus only. */
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.county-map--interactive .county-map__county { cursor: pointer; }
+.county-map--gesturing > svg, .county-map--gesturing .county-map__county { cursor: grabbing; }
+
+.county-map__county {
+  fill: #e3e9e1;
+  stroke: #526059;
+  stroke-width: 1;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: fill;
+}
+
+@media (hover: hover) {
+  .county-map--interactive:not(.county-map--gesturing) .county-map__county:hover { fill: #bacfc0; }
+}
+
+.county-map__highlight,
+.county-map__halo,
+.county-map__marker {
+  pointer-events: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+
+.county-map__halo {
+  fill: none;
+  stroke: #f7f7f4;
+  stroke-width: 4.5;
+}
+
+.county-map__highlight--focus {
+  fill: #7653a3;
+  stroke: #452467;
+}
+
+.county-map__highlight--selected {
+  fill: #7653a3;
+  stroke: #452467;
+}
+
+.county-map__highlight--target {
+  fill: #276784;
+  stroke: #184a61;
+  stroke-width: 1.6;
+}
+
+.county-map__highlight--guess {
+  fill: #e7aaa4;
+  stroke: #8c323a;
+  stroke-width: 2;
+  stroke-dasharray: 4 2;
+}
+
+.county-map__marker { fill: none; }
+.county-map__marker--target { stroke: #184a61; stroke-width: 2; }
+.county-map__marker--guess { stroke: #8c323a; stroke-width: 2; stroke-dasharray: 3 2; }
+
+.county-map__controls {
+  position: absolute;
+  inset-block-start: 0.375rem;
+  inset-inline-end: 0.375rem;
+  display: grid;
+  border: 1px solid #aeb9af;
+  border-radius: 0.55rem;
+  background: #f7f7f4;
+}
+
+.county-map__controls > button {
+  display: grid;
+  place-items: center;
+  inline-size: 2.375rem;
+  block-size: 2.375rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #244a3c;
+  font: 500 1.25rem/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.county-map__controls > button + button { border-block-start: 1px solid #d5dad3; }
+.county-map__controls > button:first-child { border-radius: 0.5rem 0.5rem 0 0; }
+.county-map__controls > button:last-child { border-radius: 0 0 0.5rem 0.5rem; }
+.county-map__controls > button:hover { background: #e3e9e1; }
+
+.county-map > svg:focus-visible,
+.county-map__controls > button:focus-visible {
+  outline: 2px solid #276784;
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .county-map__controls > button { inline-size: 2.75rem; block-size: 2.75rem; }
+}
