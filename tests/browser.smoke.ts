@@ -428,6 +428,76 @@ test('desktop map: keyboard zoom, real drag suppression, reset and distinct wron
   assert.ok(Math.abs(revealZoom.scale - kentZoom.scale) < 0.0001, 'Keep the zoom when the answer is already visible');
 });
 
+for (const input of ['mouse', 'touch'] as const) {
+  test(`Find it: rapid same-position ${input} activation advances from Confirm to Next`, async t => {
+    const touch = input === 'touch';
+    const page = await open(t, touch ? phone : undefined);
+    await mode(page, 'find', touch);
+    await start(page, touch);
+    await prompt(page, 'Cornwall');
+    await mapClick(page, 'cornwall', touch);
+    const control = confirm(page);
+    const point = await control.evaluate(el => {
+      const { x, y, height } = el.getBoundingClientRect();
+      const point = { x: Math.ceil(x) + 16, y: Math.round(y + height / 2) };
+      if (document.elementFromPoint(point.x, point.y) !== el) throw new Error('Expected to hit Confirm');
+      return point;
+    });
+    await page.evaluate(key => {
+      const data = document.documentElement.dataset;
+      data.actionClicks = '';
+      data.findIntents = '0';
+      data.findWrites = '0';
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name.startsWith('county-trainer:pending:')) data.findIntents = String(Number(data.findIntents) + 1);
+        if (name === key) data.findWrites = String(Number(data.findWrites) + 1);
+        setItem.call(this, name, value);
+      };
+      document.addEventListener('click', event => {
+        if (event.isTrusted && event.target instanceof HTMLButtonElement) {
+          data.actionClicks += `${event.target.textContent}:${event.detail};`;
+        }
+      }, true);
+    }, modeKey('find'));
+    const activate = async (clickCount: number) => {
+      if (touch) await page.touchscreen.tap(point.x, point.y);
+      else {
+        if (clickCount === 1) await page.mouse.move(point.x, point.y);
+        await page.mouse.down({ clickCount });
+        await page.mouse.up({ clickCount });
+      }
+    };
+
+    await activate(1);
+    await page.waitForFunction(() => document.querySelector('#trainer')?.getAttribute('data-screen') === 'feedback');
+    const hitLabel = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent, point);
+    assert.equal(await hitLabel(), 'Next', 'Next must replace Confirm under the same point');
+    await activate(2);
+    const html = page.locator('html');
+    const clicks = await html.getAttribute('data-action-clicks');
+    t.diagnostic(`Trusted click sequence: ${clicks}`);
+    assert.equal(clicks, 'Confirm:1;Next:2;');
+    assert.match(await hitLabel() ?? '', /^Don[’']t know$/, 'The same point now hits the next question’s skip button');
+    await activate(3);
+    const trailing = await html.getAttribute('data-action-clicks');
+    t.diagnostic(`Trusted click sequence after trailing activation: ${trailing}`);
+    assert.equal(trailing, 'Confirm:1;Next:2;Don’t know:3;');
+    await page.evaluate(key => navigator.locks.request(key, () => undefined), modeKey('find'));
+    await prompt(page, 'Kent');
+    assert.equal(await html.getAttribute('data-find-intents'), '1');
+    assert.equal(await html.getAttribute('data-find-writes'), '1');
+    const graded = await stored(page, 'find');
+    const state = await saved(page, 'find');
+    assert.equal(state.reviewLog?.length, 1);
+    assert.deepEqual(Object.values(state.reviewCountries ?? {}), ['cornwall']);
+    await noFindPick(page, graded);
+    await page.reload();
+    await prompt(page, 'Kent');
+    await noFindPick(page, graded);
+  });
+}
+
 test('mobile Find it: touch pan does not pick; tapping a county requires a separate confirmation', async t => {
   const page = await open(t, phone);
   await mode(page, 'find', true);
@@ -451,8 +521,7 @@ test('mobile Find it: touch pan does not pick; tapping a county requires a separ
   await ungradedFind(page, initial);
   await confirm(page).tap();
   await result(page, 'Correct', 'Cornwall');
-  // Tap away from Confirm's centre so Chrome sends a fresh tap, not a double-tap.
-  await next(page).tap({ position: { x: 14, y: 22 } });
+  await next(page).tap();
   await prompt(page, 'Kent');
   assert.ok(Math.abs((await projection(page)).scale - whole.scale) < 0.0001, 'New questions fit to England');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), phone.viewport.width);

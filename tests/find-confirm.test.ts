@@ -98,7 +98,7 @@ test('Find it keeps mouse picks and double-clicks tentative until explicit confi
   const kent = await countyPoint(page, 'kent');
   await page.mouse.dblclick(kent.x, kent.y);
   await assertPending(page, initial, 'kent', 'Kent');
-  await button(page, 'Confirm').dblclick();
+  await button(page, 'Confirm').click();
   await page.getByRole('heading', { name: /Not quite: Cornwall.*You chose Kent/ }).waitFor();
   assert.equal(await button(page, 'Next').evaluate(element => element === document.activeElement), true);
   const graded = await saved(page);
@@ -242,23 +242,42 @@ test('a deliberate tap on Don’t know still skips after touch Cancel', async t 
   await page.getByRole('heading', { name: 'Skipped: Cornwall', exact: true }).waitFor();
 });
 
-test('double-clicking Confirm does not activate Next in the same position', async t => {
+test('a pending Find save ignores duplicate Confirm clicks without swallowing a fresh Next', async t => {
   const page = await open(t);
+  const initial = await saved(page);
   const cornwall = await countyPoint(page, 'cornwall');
   await page.mouse.click(cornwall.x, cornwall.y);
   const confirm = await button(page, 'Confirm').boundingBox();
   assert.ok(confirm);
   const x = confirm.x + 16;
   const y = confirm.y + confirm.height / 2;
-  await page.mouse.click(x, y);
+  await page.evaluate(key => new Promise<void>(acquired => {
+    void navigator.locks.request(key, () => new Promise<void>(release => {
+      document.addEventListener('release-test-save-lock', () => release(), { once: true });
+      acquired();
+    }));
+  }), storageKey);
+  try {
+    await page.mouse.click(x, y);
+    await page.mouse.click(x, y);
+    assert.equal(await saved(page), initial, 'The held save cannot have reached durable progress');
+    assert.equal(await button(page, 'Next').count(), 0, 'Next does not exist until the save succeeds');
+    assert.equal(await page.evaluate(() => Object.keys(localStorage)
+      .filter(key => key.startsWith('county-trainer:pending:')).length), 1, 'Only one save was started');
+    await page.mouse.down();
+  } finally {
+    await page.evaluate(() => document.dispatchEvent(new Event('release-test-save-lock')));
+  }
   await page.getByRole('heading', { name: 'Correct: Cornwall', exact: true }).waitFor();
-  const next = await button(page, 'Next').boundingBox();
-  assert.ok(next && x >= next.x && x < next.x + next.width && y >= next.y && y < next.y + next.height);
-  await page.mouse.down({ clickCount: 2 });
-  await page.mouse.up({ clickCount: 2 });
+  assert.ok(await button(page, 'Next').evaluate((element, { x, y }) => document.elementFromPoint(x, y) === element, { x, y }));
+  await page.mouse.up();
   assert.equal(await button(page, 'Next').isVisible(), true);
-  await button(page, 'Next').click();
+  const graded = await saved(page);
+  assert.ok(graded);
+  assert.deepEqual(Object.values(JSON.parse(graded).reviewCountries), ['cornwall']);
+  await page.mouse.click(x, y);
   await page.getByRole('heading', { name: 'Find Kent', exact: true }).waitFor();
+  assert.equal(await saved(page), graded);
 });
 
 test('a compact touch pick holds its highlight through zoom and pan without grading', async t => {

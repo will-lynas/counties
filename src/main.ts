@@ -285,25 +285,13 @@ function showFind(question: Question, focus: boolean, view?: MapView) {
   const skip = element('button', 'Don’t know', 'secondary answer-action');
   skip.type = 'button';
   skip.addEventListener('click', event => {
-    // Cancel can be replaced under the pointer between clicks.
+    // Cancel or Next can be replaced under the pointer between clicks.
     if (!selected && event.detail <= 1) answer(null);
   });
   const confirm = element('button', 'Confirm', 'answer-action');
   confirm.type = 'button';
   confirm.addEventListener('click', event => {
     if (!selected || current().saving || event.detail > 1) return;
-    if (event.detail === 1) {
-      const owner = current();
-      // Next occupies the same action area: don't let a multi-click spill into it.
-      function suppressNextDoubleClick(click: MouseEvent) {
-        if (current() === owner && owner.screen?.kind === 'feedback' && owner.screen.question === question &&
-          click.detail > 1 && click.target instanceof HTMLButtonElement && click.target.classList.contains('answer-action')) {
-          click.preventDefault();
-          click.stopPropagation();
-        } else app.removeEventListener('click', suppressNextDoubleClick, true);
-      }
-      app.addEventListener('click', suppressNextDoubleClick, true);
-    }
     confirmSelection();
   });
   const cancel = button('Cancel', cancelSelection, 'secondary');
