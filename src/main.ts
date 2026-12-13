@@ -1,6 +1,6 @@
 import { counties, resolveCounty, searchCounties } from './counties.ts';
 import type { County } from './counties.ts';
-import { addFive, getDue, getPracticeQueues, loadMode, loadProgress, nextDue, prepareProgressSave, recordAttempt, recoverProgress, saveMode } from './engine.ts';
+import { addFive, getDue, loadMode, loadProgress, nextDue, prepareProgressSave, recordAttempt, recoverProgress, saveMode } from './engine.ts';
 import type { Mode, Progress } from './engine.ts';
 import { createMap } from './map.ts';
 import type { MapView } from './map.ts';
@@ -483,16 +483,15 @@ function showNext(focus = true) {
   const { progress } = owner;
   if (!progress) return;
   const now = new Date();
-  const { due, retries } = getPracticeQueues(progress, now, countyCodes);
+  const due = getDue(progress, now, countyCodes);
   const reviews = due.filter(code => progress.cards[code]?.last_review);
   const review = reviews[reviews.length > 1 ? Math.floor(Math.random() * reviews.length) : 0];
-  const county = byCode.get(review ?? due[0] ?? retries[0]);
+  const county = byCode.get(review ?? due[0]);
   if (!county) {
     delete owner.screen;
     return showIdle(progress, focus, now);
   }
-  const stage = reviews.length ? `Review · ${reviews.length} due`
-    : due.length ? `New · ${due.length} remaining` : `Retry · ${retries.length} remaining`;
+  const stage = reviews.length ? `Review · ${reviews.length} due` : `New · ${due.length} remaining`;
   owner.screen = { kind: 'recall', question: { county, stage } };
   showRecall(owner.screen, focus);
 }

@@ -38,42 +38,62 @@ test('enrolls up to five unseen counties in order, due immediately (Flags parity
   assert.deepEqual(engine.nextDue(second, allowed), later);
 });
 
-test('practices missed counties FIFO without rescheduling early retries, but grades at the due boundary', () => {
-  assert.equal(typeof engine.recordAttempt, 'function', 'Attempt/retry workflow not implemented');
-  const scheduler = fsrs({ enable_fuzz: false });
-  const enrolled = engine.addFive(empty, firstFive, now);
-  const firstGood = engine.recordAttempt(enrolled, 'greater-london', true, now);
-  const wrongCornwall = engine.recordAttempt(firstGood, 'cornwall', false, now);
-  const wrongKent = engine.recordAttempt(wrongCornwall, 'kent', false, now);
-  const good = scheduler.next(createEmptyCard(now), now, Rating.Good).card;
-  const again = scheduler.next(createEmptyCard(now), now, Rating.Again).card;
-  assert.deepEqual(card(wrongKent, 'greater-london'), good);
-  assert.deepEqual(card(wrongKent, 'cornwall'), again);
-  assert.deepEqual(card(wrongKent, 'kent'), again);
-  assert.ok(now < again.due && again.due < good.due);
-  assert.deepEqual(engine.getPracticeQueues(wrongKent, now), {
-    due: ['devon', 'north-yorkshire'], retries: ['cornwall', 'kent'],
-  });
-  const retryWrong = engine.recordAttempt(wrongKent, 'cornwall', false, now);
-  assert.deepEqual(retryWrong.retryQueue, ['kent', 'cornwall']);
-  assert.deepEqual(card(retryWrong, 'cornwall'), again);
-  const retryRight = engine.recordAttempt(retryWrong, 'kent', true, now);
-  assert.deepEqual(retryRight.retryQueue, ['cornwall']);
-  assert.deepEqual(card(retryRight, 'kent'), again);
-  assert.deepEqual(engine.getPracticeQueues(retryRight, again.due, new Set(['cornwall', 'kent'])), {
-    due: ['kent'], retries: ['cornwall'],
-  });
-  const dueRetry = engine.recordAttempt(retryRight, 'cornwall', true, again.due);
-  assert.deepEqual(card(dueRetry, 'cornwall'), scheduler.next(again, again.due, Rating.Good).card);
-  assert.deepEqual(dueRetry.retryQueue, []);
-  const graduated = engine.recordAttempt(dueRetry, 'greater-london', true, good.due);
-  assert.deepEqual(card(graduated, 'greater-london'), scheduler.next(good, good.due, Rating.Good).card);
-  assert.equal(card(graduated, 'greater-london').state, State.Review);
-  assert.deepEqual(graduated.reviewLog, Array(5).fill(now.toISOString()).concat(again.due.toISOString(), good.due.toISOString()));
-  assert.deepEqual(graduated.reviewCountries, {
-    0: 'greater-london', 1: 'cornwall', 2: 'kent', 3: 'cornwall', 4: 'kent', 5: 'cornwall', 6: 'greater-london',
-  });
-  assert.strictEqual(engine.recordAttempt(graduated, 'bristol', false, now), graduated);
+const tenMinutesLater = new Date('2026-01-01T12:10:00Z');
+const scheduler = fsrs({ enable_fuzz: false, learning_steps: ['10m'], relearning_steps: ['10m'], request_retention: 0.9 });
+
+test('first Good schedules a review in two days', () => {
+  const enrolled = engine.addFive(empty, ['cornwall'], now);
+  const graded = engine.recordAttempt(enrolled, 'cornwall', true, now);
+  const good = card(graded, 'cornwall');
+  assert.equal(good.due.toISOString(), '2026-01-03T12:00:00.000Z');
+  assert.equal(good.state, State.Review);
+  assert.deepEqual(good, scheduler.next(card(enrolled, 'cornwall'), now, Rating.Good).card);
+  assert.deepEqual(graded.reviewLog, [now.toISOString()]);
+  assert.strictEqual(engine.recordAttempt(graded, 'bristol', false, now), graded);
+});
+
+test('Again schedules ten minutes on each learning miss and logs each answer', () => {
+  const enrolled = engine.addFive(empty, ['cornwall'], now);
+  const first = engine.recordAttempt(enrolled, 'cornwall', false, now);
+  const again = card(first, 'cornwall');
+  assert.equal(again.due.toISOString(), tenMinutesLater.toISOString());
+  assert.equal(again.state, State.Learning);
+  assert.deepEqual(again, scheduler.next(card(enrolled, 'cornwall'), now, Rating.Again).card);
+  assert.deepEqual(engine.getDue(first, new Date(+tenMinutesLater - 1)), []);
+  assert.deepEqual(engine.getDue(first, tenMinutesLater), ['cornwall']);
+  const second = engine.recordAttempt(first, 'cornwall', false, tenMinutesLater);
+  const repeated = card(second, 'cornwall');
+  assert.equal(repeated.due.toISOString(), '2026-01-01T12:20:00.000Z');
+  assert.deepEqual(repeated, scheduler.next(again, tenMinutesLater, Rating.Again).card);
+  assert.equal(second.retryQueue, undefined);
+  assert.deepEqual(second.reviewLog, [now.toISOString(), tenMinutesLater.toISOString()]);
+  assert.deepEqual(second.reviewCountries, { 0: 'cornwall', 1: 'cornwall' });
+});
+
+test('a due Good after the first miss graduates in one day', () => {
+  const enrolled = engine.addFive(empty, ['cornwall'], now);
+  const first = engine.recordAttempt(enrolled, 'cornwall', false, now);
+  const scheduledAt = card(first, 'cornwall').due;
+  const second = engine.recordAttempt(first, 'cornwall', true, scheduledAt);
+  assert.equal(card(second, 'cornwall').due.toISOString(), '2026-01-02T12:10:00.000Z');
+  assert.equal(card(second, 'cornwall').state, State.Review);
+  assert.deepEqual(second.reviewLog, [now.toISOString(), scheduledAt.toISOString()]);
+});
+
+test('legacy Learning step one counts a scheduled Again without changing the saved input card', () => {
+  const legacy = fsrs({ enable_fuzz: false }).next(createEmptyCard(now), now, Rating.Good).card;
+  assert.equal(legacy.state, State.Learning);
+  assert.equal(legacy.learning_steps, 1);
+  const snapshot = { version: 1, cards: { cornwall: legacy }, retryQueue: ['cornwall'] } satisfies Progress;
+  const before = JSON.stringify(snapshot);
+  const graded = engine.recordAttempt(snapshot, 'cornwall', false, legacy.due);
+  const again = card(graded, 'cornwall');
+  assert.equal(again.due.toISOString(), '2026-01-01T12:20:00.000Z');
+  assert.equal(again.state, State.Learning);
+  assert.equal(again.learning_steps, 0);
+  assert.deepEqual(again, scheduler.next({ ...legacy, learning_steps: 0 }, legacy.due, Rating.Again).card);
+  assert.deepEqual(graded.retryQueue, ['cornwall']);
+  assert.equal(JSON.stringify(snapshot), before);
 });
 
 test('heatmap counts every attempt but displays only the latest scheduled due for each reviewed county', () => {
@@ -81,12 +101,11 @@ test('heatmap counts every attempt but displays only the latest scheduled due fo
   const enrolled = engine.addFive(empty, firstFive, now);
   assert.deepEqual(engine.getHeatmapData(enrolled), { reviews: [], due: [] });
   const missed = engine.recordAttempt(enrolled, 'cornwall', false, now);
-  const corrected = engine.recordAttempt(missed, 'cornwall', true, now);
-  const reviewedKent = engine.recordAttempt(corrected, 'kent', true, now);
+  const reviewedKent = engine.recordAttempt(missed, 'kent', true, now);
   const reviewTime = card(reviewedKent, 'cornwall').due;
   const rescheduled = engine.recordAttempt(reviewedKent, 'cornwall', true, reviewTime);
   assert.deepEqual(engine.getHeatmapData(rescheduled), {
-    reviews: [...Array.from({ length: 3 }, () => ({ at: now.toISOString() })), { at: reviewTime.toISOString() }],
+    reviews: [{ at: now.toISOString() }, { at: now.toISOString() }, { at: reviewTime.toISOString() }],
     due: [{ at: card(rescheduled, 'cornwall').due }, { at: card(rescheduled, 'kent').due }],
   });
   assert.deepEqual(engine.getHeatmapData(rescheduled, new Set(['kent'])), {

@@ -9,7 +9,9 @@ import {
   stored, teardown, today, typeAnswer, ungradedFind, visible, zoom,
 } from './counties-browser.fixture.ts';
 
-const scheduler = fsrs({ enable_fuzz: false });
+const defaultScheduler = fsrs({ enable_fuzz: false });
+const scheduler = fsrs({ enable_fuzz: false, learning_steps: ['10m'], relearning_steps: ['10m'], request_retention: 0.9 });
+const tenMinutesLater = new Date('2026-05-03T12:10:00.000Z');
 const done = (page: Page) => heading(page, /^No reviews due$/i);
 const submit = (page: Page) => button(page, 'Submit');
 const options = (page: Page) => list(page).getByRole('option');
@@ -198,6 +200,9 @@ test('mode switch and reload resume independent enrolled cards, grades, and sele
   await start(page);
   await typeAnswer(page, 'Cornwall');
   await result(page, 'Correct', 'Cornwall');
+  const nameFirst = (await saved(page)).cards.cornwall;
+  assert.equal(nameFirst.due, '2026-05-05T12:00:00.000Z');
+  assert.equal(nameFirst.state, State.Review);
   const nameBytes = await stored(page);
   await mode(page, 'find');
   assert.equal(await stored(page, 'find'), null);
@@ -211,6 +216,8 @@ test('mode switch and reload resume independent enrolled cards, grades, and sele
   await confirm(page).click();
   await result(page, 'Correct', 'Bedfordshire');
   const findFirst = await saved(page, 'find');
+  assert.equal(findFirst.cards.bedfordshire.due, '2026-05-05T12:00:00.000Z');
+  assert.equal(findFirst.cards.bedfordshire.state, State.Review);
   assert.deepEqual(Object.values(findFirst.reviewCountries ?? {}), ['bedfordshire']);
   await advance(page);
   await prompt(page, 'Berkshire');
@@ -219,6 +226,9 @@ test('mode switch and reload resume independent enrolled cards, grades, and sele
   await ungradedFind(page, firstGrade);
   await confirm(page).click();
   await result(page, 'Not quite', 'Berkshire');
+  const missed = (await saved(page, 'find')).cards.berkshire;
+  assert.equal(missed.due, tenMinutesLater.toISOString());
+  assert.equal(missed.state, State.Learning);
   const findBytes = await stored(page, 'find');
   assert.equal(await stored(page), nameBytes, 'Find grading cannot change Name bytes');
   await page.reload();
@@ -233,7 +243,7 @@ test('mode switch and reload resume independent enrolled cards, grades, and sele
   assert.equal(await stored(page, 'find'), findBytes, 'Name grading cannot change Find bytes');
 });
 
-test('new → retry FIFO, correct early repeats preserve Again, done → focused Learn 5 more via Enter', async t => {
+test('new misses and skips wait ten minutes, then every due answer counts', async t => {
   const page = await open(t);
   await start(page);
   const firstResults = [
@@ -247,32 +257,43 @@ test('new → retry FIFO, correct early repeats preserve Again, done → focused
     await result(page, outcome, target);
     await advance(page);
   }
-  const failed = await saved(page);
-  const expectation = scheduler.next(createEmptyCard(now), now, Rating.Again).card;
-  assert.deepEqual(failed.cards.kent, json(expectation));
-  assert.deepEqual(failed.cards.devon, json(expectation));
-  assert.deepEqual(failed.retryQueue, ['kent', 'devon']);
-  await stage(page, 'retry', 2).waitFor();
-  assert.equal(await more(page).count(), 0);
-  await typeAnswer(page, 'Devon');
-  await result(page, 'Not quite', 'Kent');
-  assert.deepEqual((await saved(page)).retryQueue, ['devon', 'kent']);
-  await advance(page);
-  await typeAnswer(page, 'Devon');
-  await result(page, 'Correct', 'Devon');
-  await advance(page);
-  await stage(page, 'retry', 1).waitFor();
+  await done(page).waitFor();
+  const first = await saved(page);
+  const firstBytes = await stored(page);
+  const again = scheduler.next(createEmptyCard(now), now, Rating.Again).card;
+  assert.equal(first.cards.kent.due, tenMinutesLater.toISOString());
+  assert.deepEqual(first.cards.kent, json(again));
+  assert.deepEqual(first.cards.devon, json(again));
+  assert.equal(first.retryQueue, undefined);
+  assert.deepEqual(first.reviewLog, Array(5).fill(now.toISOString()));
+  assert.equal(await page.locator('#trainer time').getAttribute('datetime'), tenMinutesLater.toISOString());
+
+  await page.clock.setFixedTime(new Date(+tenMinutesLater - 1));
+  await page.reload();
+  await done(page).waitFor();
+  assert.equal(await answer(page).count(), 0);
+  assert.equal(await stored(page), firstBytes);
+  await page.clock.setFixedTime(tenMinutesLater);
+  await page.reload();
+  await stage(page, 'review', 2).waitFor();
+  assert.equal(await stored(page), firstBytes);
   await typeAnswer(page, 'Kent');
   await result(page, 'Correct', 'Kent');
   await advance(page);
+  await stage(page, 'review', 1).waitFor();
+  await skip(page).click();
+  await result(page, 'Skipped', 'Devon');
+  await advance(page);
   await done(page).waitFor();
   const completed = await saved(page);
-  assert.deepEqual(completed.retryQueue ?? [], []);
-  assert.deepEqual(completed.cards.kent, failed.cards.kent, 'Early practice must not erase the Again schedule');
-  assert.deepEqual(completed.cards.devon, failed.cards.devon);
-  assert.ok(Date.parse(completed.cards.kent.due) < Date.parse(completed.cards.cornwall.due));
-  assert.deepEqual(Object.values(completed.reviewCountries ?? {}), [...codes, 'kent', 'devon', 'kent']);
-  assert.deepEqual(completed.reviewLog, Array(8).fill(now.toISOString()));
+  assert.equal(completed.retryQueue, undefined);
+  assert.equal(completed.cards.kent.due, '2026-05-04T12:10:00.000Z');
+  assert.deepEqual(completed.cards.kent, json(scheduler.next(again, tenMinutesLater, Rating.Good).card));
+  assert.equal(completed.cards.devon.due, '2026-05-03T12:20:00.000Z');
+  assert.deepEqual(completed.cards.devon, json(scheduler.next(again, tenMinutesLater, Rating.Again).card));
+  assert.equal(completed.cards.cornwall.due, '2026-05-05T12:00:00.000Z');
+  assert.deepEqual(Object.values(completed.reviewCountries ?? {}), [...codes, 'kent', 'devon']);
+  assert.deepEqual(completed.reviewLog, [...Array(5).fill(now.toISOString()), ...Array(2).fill(tenMinutesLater.toISOString())]);
   await focused(more(page));
   await advance(page);
   await recall(page);
@@ -280,12 +301,92 @@ test('new → retry FIFO, correct early repeats preserve Again, done → focused
   assert.equal(Object.keys((await saved(page)).cards).length, 10);
 });
 
-test('Find it due retry survives reload and grades FSRS once at the exact due boundary', async t => {
+for (const deck of ['name', 'find'] as const) {
+  test(`legacy step 1 in ${deck} preserves saved progress until its scheduled answer`, async t => {
+    const page = await open(t);
+    const otherDeck = deck === 'name' ? 'find' : 'name';
+    const legacy = defaultScheduler.next(createEmptyCard(now), now, Rating.Good).card;
+    assert.equal(legacy.state, State.Learning);
+    assert.equal(legacy.learning_steps, 1);
+    assert.equal(legacy.due.toISOString(), '2026-05-03T12:10:00.000Z');
+    const priorHistory = [now.toISOString()];
+    const priorAttribution = { 0: 'kent' };
+    const untouched = { ...legacy, due: new Date('2026-05-07T12:00:00.000Z') };
+    const savedProgress = {
+      version: 1, cards: { kent: legacy, devon: untouched },
+      reviewLog: priorHistory, reviewCountries: priorAttribution, retryQueue: ['kent', 'devon'],
+      extra: { retained: true },
+    };
+    await mode(page, deck);
+    await seed(page, otherDeck, savedProgress);
+    await seed(page, deck, savedProgress);
+    const before = JSON.stringify(savedProgress);
+    await done(page).waitFor();
+    assert.deepEqual(await both(page), [before, before], 'Startup must not rewrite either deck');
+
+    await page.clock.setFixedTime(new Date(+legacy.due - 1));
+    await page.reload();
+    await done(page).waitFor();
+    assert.equal(await stored(page, deck), before);
+    await page.clock.setFixedTime(legacy.due);
+    await page.reload();
+    await stage(page, 'review', 1).waitFor();
+    assert.equal(await stored(page, deck), before, 'Becoming due must not rewrite the saved card');
+    if (deck === 'name') {
+      await typeAnswer(page, 'Cornwall');
+      await result(page, 'Not quite', 'Kent');
+    } else {
+      await prompt(page, 'Kent');
+      await mapClick(page, 'kent');
+      await ungradedFind(page, before);
+      await confirm(page).click();
+      await result(page, 'Correct', 'Kent');
+    }
+    const after = await saved(page, deck);
+    const correct = deck === 'find';
+    assert.equal(after.cards.kent.due, correct ? '2026-05-05T12:10:00.000Z' : '2026-05-03T12:20:00.000Z');
+    assert.equal(after.cards.kent.state, correct ? State.Review : State.Learning);
+    assert.equal(after.cards.kent.learning_steps, 0);
+    assert.equal(after.cards.kent.reps, legacy.reps + 1);
+    assert.equal(after.cards.kent.lapses, legacy.lapses);
+    assert.equal(after.cards.kent.last_review, legacy.due.toISOString());
+    assert.deepEqual(after.cards.devon, json(untouched));
+    assert.deepEqual(after.reviewLog, [...priorHistory, legacy.due.toISOString()]);
+    assert.deepEqual(after.reviewCountries, { ...priorAttribution, 1: 'kent' });
+    assert.deepEqual(after.retryQueue, savedProgress.retryQueue);
+    assert.deepEqual(Object.keys(after.cards), ['kent', 'devon']);
+    assert.equal(await stored(page, otherDeck), before);
+    const gradedBytes = await stored(page, deck);
+    assert.deepEqual(JSON.parse(gradedBytes!).extra, savedProgress.extra);
+    await page.reload();
+    await done(page).waitFor();
+    assert.equal(await stored(page, deck), gradedBytes);
+  });
+}
+
+test('legacy queue members join the random Review pool only when due', async t => {
+  const learned = defaultScheduler.next(createEmptyCard(now), now, Rating.Good).card;
+  const snapshot = {
+    version: 1,
+    cards: { kent: { ...learned, due: now }, devon: { ...learned, due: now }, cornwall: learned },
+    retryQueue: ['kent', 'cornwall'],
+  };
+  for (const [draw, county] of [[0, 'Kent'], [0.99, 'Devon']] as const) {
+    const page = await open(t, undefined, draw);
+    await mode(page, 'find');
+    await seed(page, 'find', snapshot);
+    await stage(page, 'review', 2).waitFor();
+    await prompt(page, county);
+    assert.equal(await stored(page, 'find'), JSON.stringify(snapshot));
+  }
+});
+
+test('Find it lapse waits ten minutes for relearning across reload', async t => {
   const page = await open(t);
   await mode(page, 'find');
   const old = new Date('2026-04-01T12:00:00Z');
-  const learned = scheduler.next(createEmptyCard(old), old, Rating.Good).card;
-  const mature = { ...scheduler.next(learned, learned.due, Rating.Good).card, due: now };
+  const learned = defaultScheduler.next(createEmptyCard(old), old, Rating.Good).card;
+  const mature = { ...defaultScheduler.next(learned, learned.due, Rating.Good).card, due: now };
   assert.equal(mature.state, State.Review);
   await seed(page, 'find', { version: 1, cards: { kent: mature } });
   await stage(page, 'review', 1).waitFor();
@@ -293,16 +394,18 @@ test('Find it due retry survives reload and grades FSRS once at the exact due bo
   await skip(page).click();
   await result(page, 'Skipped', 'Kent');
   const missed = scheduler.next(mature, now, Rating.Again).card;
+  assert.equal(missed.due.toISOString(), tenMinutesLater.toISOString());
+  assert.equal(missed.state, State.Relearning);
   assert.deepEqual((await saved(page, 'find')).cards.kent, json(missed));
   const before = await stored(page, 'find');
+  await page.clock.setFixedTime(new Date(+missed.due - 1));
   await page.reload();
-  await prompt(page, 'Kent');
-  await stage(page, 'retry', 1).waitFor();
+  await done(page).waitFor();
   assert.equal(await stored(page, 'find'), before);
   await page.clock.setFixedTime(missed.due);
   await page.reload();
   await prompt(page, 'Kent');
-  await stage(page, 'retry', 1).waitFor();
+  await stage(page, 'review', 1).waitFor();
   await mapClick(page, 'kent');
   await ungradedFind(page, before);
   await confirm(page).click();
@@ -312,7 +415,7 @@ test('Find it due retry survives reload and grades FSRS once at the exact due bo
   const finished = await saved(page, 'find');
   assert.deepEqual(finished.cards.kent, json(scheduler.next(missed, missed.due, Rating.Good).card));
   assert.deepEqual(finished.reviewLog, [now.toISOString(), missed.due.toISOString()]);
-  assert.deepEqual(finished.retryQueue ?? [], []);
+  assert.equal(finished.retryQueue, undefined);
   assert.equal(await stored(page), null);
 });
 
@@ -342,6 +445,7 @@ test('mobile Name it: suggestions tap offline; five accessible session dots; sta
     assert.deepEqual(await mapBox(page), originalMap, 'Feedback must not move or resize the map');
     const nextBox = await next(page).boundingBox();
     assert.ok(nextBox && Math.abs(nextBox.y - actionBox.y) <= 1, 'Next must replace Submit in place');
+    if (target === 'North Yorkshire') await page.clock.setFixedTime(tenMinutesLater);
     await next(page).tap();
   }
   await recall(page);
@@ -593,7 +697,8 @@ test('Stats: real attempts, due cards, 48 rows and calendar detail stay scoped t
   const tile = completed.locator(`button[data-date="${today}"]`);
   await visible(tile, 'Stats should show the completed attempt on the fixed clock day');
   assert.match(await tile.getAttribute('aria-label') ?? '', /\b1 attempt\b/i);
-  assert.match(await due.locator(`button[data-date="${today}"]`).getAttribute('aria-label') ?? '', /\b1 card due\b/i);
+  assert.match(await due.locator(`button[data-date="${today}"]`).getAttribute('aria-label') ?? '', /\b0 cards due\b/i);
+  assert.match(await due.locator('button[data-date="2026-05-05"]').getAttribute('aria-label') ?? '', /\b1 card due\b/i);
   await tile.tap();
   const tooltip = page.getByRole('tooltip');
   await visible(tooltip, 'A touch user must be able to inspect a calendar tile');
@@ -617,7 +722,7 @@ test('Stats: real attempts, due cards, 48 rows and calendar detail stay scoped t
   await stage(page, 'new', 4).waitFor();
 });
 
-test('storage refusal: a wrong grade commits schedule, attempt and retry once after Try again', async t => {
+test('storage refusal: a wrong grade commits schedule and history once after Try again', async t => {
   const page = await open(t);
   await start(page);
   await recall(page);
@@ -649,7 +754,8 @@ test('storage refusal: a wrong grade commits schedule, attempt and retry once af
   assert.equal(await page.locator('html').getAttribute('data-test-writes'), '1');
   const after = await saved(page);
   assert.equal(after.cards.cornwall.reps, 1);
-  assert.deepEqual(after.retryQueue, ['cornwall']);
+  assert.equal(after.retryQueue, undefined);
+  assert.equal(after.cards.cornwall.due, tenMinutesLater.toISOString());
   assert.deepEqual(after.reviewLog, [now.toISOString()]);
   assert.equal(await dots(page).count(), 1);
 });

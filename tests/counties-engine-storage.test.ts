@@ -153,12 +153,15 @@ test('a refused attempt save leaves the pre-grade state intact across reload and
   assert.equal(storage.writes, 2);
   const reloaded = engine.loadProgress('name');
   assert.deepEqual(reloaded.reviewLog, [now.toISOString()]);
-  assert.deepEqual(reloaded.retryQueue, ['cornwall']);
-  const corrected = recordAttempt(reloaded, 'cornwall', true, now);
+  assert.equal(reloaded.retryQueue, undefined);
+  const due = reloaded.cards.cornwall?.due;
+  assert.ok(due);
+  const corrected = recordAttempt(reloaded, 'cornwall', true, due);
   assert.equal(await engine.saveProgress('name', reloaded, corrected), true);
-  assert.deepEqual(engine.loadProgress('name').cards.cornwall, wrong.cards.cornwall);
-  assert.deepEqual(engine.loadProgress('name').reviewLog, [now.toISOString(), now.toISOString()]);
-  assert.deepEqual(engine.loadProgress('name').retryQueue, []);
+  assert.deepEqual(engine.loadProgress('name'), corrected);
+  assert.equal(corrected.cards.cornwall?.reps, 2);
+  assert.deepEqual(corrected.reviewLog, [now.toISOString(), due.toISOString()]);
+  assert.equal(corrected.retryQueue, undefined);
 });
 
 test('retry after denied write verification acknowledges the same durable grade without writing it again', async (t) => {

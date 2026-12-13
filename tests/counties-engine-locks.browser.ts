@@ -160,6 +160,6 @@ test('real origin-wide locks serialize concurrent first grades and leave one dur
     return { log: name.reviewLog, retries: name.retryQueue, reps: name.cards.cornwall?.reps, find: Object.keys(find.cards) };
   });
   assert.deepEqual(state, {
-    log: ['2026-01-01T12:00:00.000Z'], retries: committed[0] ? ['cornwall'] : undefined, reps: 1, find: ['kent'],
+    log: ['2026-01-01T12:00:00.000Z'], retries: undefined, reps: 1, find: ['kent'],
   });
 });

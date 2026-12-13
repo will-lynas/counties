@@ -117,7 +117,7 @@ export const county = (p: Page, code: string) => map(p).locator(`path[data-code=
 export const zoom = (p: Page, action: 'in' | 'out' | 'reset') => map(p).getByRole('button', {
   name: action === 'reset' ? /^(?:reset|fit)(?: (?:zoom|view|map(?: view)?))?$/i : new RegExp(`^zoom ${action}$`, 'i'),
 });
-export const stage = (p: Page, kind: 'new' | 'retry' | 'review', count: number) => p.getByText(
+export const stage = (p: Page, kind: 'new' | 'review', count: number) => p.getByText(
   new RegExp(`^${kind}\\s*[·:]\\s*${count} ${kind === 'review' ? 'due' : 'remaining'}$`, 'i'),
 );
 

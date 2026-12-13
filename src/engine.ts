@@ -3,14 +3,19 @@ import type { Card } from 'ts-fsrs';
 import type { CalendarEntry } from './review-calendar-data.ts';
 
 const VERSION = 1;
-const scheduler = fsrs({ enable_fuzz: false });
+const scheduler = fsrs({
+  enable_fuzz: false,
+  learning_steps: ['10m'],
+  relearning_steps: ['10m'],
+  request_retention: 0.9,
+});
 type ReviewCountries = Readonly<Partial<Record<number, string>>>;
 
 export interface ProgressData {
   cards: Readonly<Partial<Record<string, Card>>>;
   reviewLog?: readonly string[];
   reviewCountries?: ReviewCountries;
-  retryQueue?: readonly string[];
+  retryQueue?: readonly string[]; // Legacy snapshots and pending saves only.
 }
 
 export interface Progress extends ProgressData {
@@ -297,45 +302,21 @@ export function addFive(state: Progress, orderedCodes: Iterable<string>, now = n
   return cards.size === startingSize ? state : { ...state, cards: Object.fromEntries(cards) };
 }
 
-export function getPracticeQueues(state: ProgressData, now: Date, allowed?: AllowedCodes) {
-  const pending = new Set(state.retryQueue);
-  return {
-    // A pending retry keeps its FIFO slot even if its scheduled due time arrives.
-    due: getDue(state, now, allowed).filter(code => !pending.has(code)),
-    retries: [...pending].filter(code => !allowed || allowed.has(code)),
-  };
-}
-
-function grade(state: Progress, code: string, correct: boolean, now = new Date()): Progress {
+export function recordAttempt(state: Progress, code: string, correct: boolean, now = new Date()): Progress {
   if (!Object.hasOwn(state.cards, code)) return state;
   const rating = correct ? Rating.Good : Rating.Again;
   const current = state.cards[code];
   if (!current) return state;
-  const { card } = scheduler.next(current, new Date(now), rating);
-  return logAttempt({ ...state, cards: { ...state.cards, [code]: card } }, code, now);
-}
-
-export function recordAttempt(state: Progress, code: string, correct: boolean, now = new Date()): Progress {
-  if (!Object.hasOwn(state.cards, code)) return state;
-  const card = state.cards[code];
-  if (!card) return state;
-  const queue = state.retryQueue ?? [];
-  const retry = queue.includes(code);
-  // Early retries are practice only. If already due, this one attempt also fulfills
-  // the scheduled review; never replace the original Again or grade the click twice.
-  const updated = !retry || card.due <= now
-    ? grade(state, code, correct, now)
-    : logAttempt(state, code, now);
-  if (correct && !retry) return updated;
-  const retryQueue = queue.filter(item => item !== code);
-  if (!correct) retryQueue.push(code);
-  return { ...updated, retryQueue };
-}
-
-function logAttempt(state: Progress, code: string, now: Date): Progress {
+  // Old Learning cards can point past the only remaining step. Keep their saved
+  // due dates intact until grading, and give FSRS a valid cursor for this answer.
+  const input = current.state === State.Learning && current.learning_steps > 0
+    ? { ...current, learning_steps: 0 }
+    : current;
+  const { card } = scheduler.next(input, new Date(now), rating);
   const log = state.reviewLog ?? [];
   return {
     ...state,
+    cards: { ...state.cards, [code]: card },
     reviewLog: [...log, new Date(now).toISOString()],
     // Sparse annotations leave v1 timestamps readable by older builds and never guess older countries.
     reviewCountries: { ...state.reviewCountries, [log.length]: code },

@@ -4,6 +4,7 @@ import { after, before, test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import { createEmptyCard, fsrs, Rating } from 'ts-fsrs';
 
 const origin = 'https://counties.test/';
 const key = (mode = 'name') => `county-trainer:progress:v1:${mode}`;
@@ -71,12 +72,44 @@ for (const mode of ['name', 'find']) for (const interrupt of ['reload', 'close']
     assert.equal(state.cards.cornwall.reps, 1);
     assert.deepEqual(state.reviewLog, [state.cards.cornwall.last_review]);
     assert.deepEqual(state.reviewCountries, { 0: 'cornwall' });
-    assert.deepEqual(state.retryQueue, ['cornwall']);
+    assert.equal(state.retryQueue, undefined);
+    assert.equal(Date.parse(state.cards.cornwall.due) - Date.parse(state.cards.cornwall.last_review), 10 * 60_000);
     await page.reload();
     await page.getByText('New · 4 remaining').waitFor();
     assert.equal(await stored(page, mode), raw);
   });
 }
+
+test('startup replays legacy pending snapshot bytes without an early prompt', async t => {
+  const page = await open(t);
+  const at = new Date('2026-05-03T12:00:00Z');
+  await page.clock.setFixedTime(at);
+  const fresh = createEmptyCard(at);
+  const missed = fsrs({ enable_fuzz: false }).next(fresh, at, Rating.Again).card;
+  assert.equal(missed.due.toISOString(), '2026-05-03T12:01:00.000Z');
+  const log = [at.toISOString()];
+  const source = {
+    version: 1, cards: { cornwall: fresh, kent: missed },
+    reviewLog: log, reviewCountries: { 0: 'kent' }, retryQueue: ['kent'],
+  };
+  const before = JSON.stringify(source);
+  const after = JSON.stringify({
+    ...source, cards: { cornwall: missed, kent: missed },
+    reviewLog: [...log, ...log], reviewCountries: { ...source.reviewCountries, 1: 'cornwall' }, retryQueue: ['kent', 'cornwall'],
+  });
+  const pending = 'county-trainer:pending:legacy-test';
+  await page.evaluate(({ primary, pending, before, after }) => {
+    localStorage.setItem(primary, before);
+    localStorage.setItem(pending, JSON.stringify({ version: 1, mode: 'name', before, after }));
+  }, { primary: key(), pending, before, after });
+  for (let reload = 0; reload < 2; reload++) {
+    await page.reload();
+    await page.getByRole('heading', { name: 'No reviews due', exact: true }).waitFor();
+    assert.equal(await stored(page), after);
+    assert.equal(await stored(page, 'find'), null);
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), pending), null);
+  }
+});
 
 test('a closed stale tab cannot replace another tab’s winning grade on startup', async t => {
   const winner = await open(t);
