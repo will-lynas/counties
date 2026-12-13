@@ -65,12 +65,14 @@ h2 {
   align-items: center;
   justify-content: space-between;
   gap: .5rem;
-  min-block-size: 1.25rem;
+  min-block-size: 1.875rem;
   margin-block: .25rem .375rem;
 }
+.stage-summary { display: flex; align-items: center; gap: .375rem; }
 .stage {
   color: var(--muted);
   font-size: .875rem;
+  line-height: 1.05; /* Two lines still fit the control row on narrow screens. */
   font-variant-numeric: tabular-nums;
 }
 .map-tray {
@@ -103,6 +105,7 @@ button {
 button:hover { background: var(--accent-hover); }
 button.secondary { border-color: transparent; background: transparent; color: var(--accent); }
 button.secondary:hover { background: var(--tray); }
+.stage-action { min-block-size: 1.875rem; padding: .125rem .375rem; font-size: .8125rem; white-space: nowrap; }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #screen-title:focus { outline: none; }

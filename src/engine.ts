@@ -302,6 +302,14 @@ export function addFive(state: Progress, orderedCodes: Iterable<string>, now = n
   return cards.size === startingSize ? state : { ...state, cards: Object.fromEntries(cards) };
 }
 
+// First presentations are enrolled as empty cards; removing their enrolment
+// makes them eligible for Learn again without recording a review.
+export function stopNewRound(state: Progress, allowed: AllowedCodes): Progress {
+  const cards = Object.entries(state.cards).filter(([code, card]) =>
+    !allowed.has(code) || card?.state !== State.New || card.last_review || card.reps !== 0);
+  return cards.length === Object.keys(state.cards).length ? state : { ...state, cards: Object.fromEntries(cards) };
+}
+
 export function recordAttempt(state: Progress, code: string, correct: boolean, now = new Date()): Progress {
   if (!Object.hasOwn(state.cards, code)) return state;
   const rating = correct ? Rating.Good : Rating.Again;

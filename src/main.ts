@@ -1,6 +1,6 @@
 import { counties, resolveCounty, searchCounties } from './counties.ts';
 import type { County } from './counties.ts';
-import { addFive, getDue, loadMode, loadProgress, nextDue, prepareProgressSave, recordAttempt, recoverProgress, saveMode } from './engine.ts';
+import { addFive, getDue, loadMode, loadProgress, nextDue, prepareProgressSave, recordAttempt, recoverProgress, saveMode, stopNewRound } from './engine.ts';
 import type { Mode, Progress } from './engine.ts';
 import { createMap } from './map.ts';
 import type { MapView } from './map.ts';
@@ -12,7 +12,8 @@ const byCode = new Map(counties.map(county => [county.code, county]));
 const countyCodes = new Set(byCode.keys());
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-type Question = { county: County; stage: string };
+type Stage = { kind: 'new' | 'review'; count: number };
+type Question = { county: County; stage: Stage };
 type Outcome = 'correct' | 'incorrect' | 'skipped';
 type Recall = { kind: 'recall'; question: Question; view?: MapView };
 type Feedback = { kind: 'feedback'; question: Question; outcome: Outcome; guess: County | undefined; view: MapView };
@@ -93,9 +94,21 @@ function retainView() {
   if (screen?.kind === 'recall' && recallMap) screen.view = recallMap.getView();
 }
 
-function renderStage(stage: string) {
+function renderStage({ kind, count }: Stage) {
   const row = element('div', '', 'stage-row');
-  row.append(element('p', stage, 'stage'));
+  const summary = element('div', '', 'stage-summary');
+  summary.append(element('p', kind === 'new' ? `New · ${count} remaining` : `Review · ${count} due`, 'stage'));
+  if (kind === 'new') {
+    const stop = button('Give up for now', () => {
+      const { progress, saving } = current();
+      if (!stop.isConnected || !progress || saving) return;
+      const updated = stopNewRound(progress, countyCodes);
+      if (updated === progress) showNext();
+      else persist(progress, updated, owner => { delete owner.screen; });
+    }, 'secondary stage-action');
+    summary.append(stop);
+  }
+  row.append(summary);
   const recentAnswers = current().recent;
   if (!recentAnswers.length) return row;
 
@@ -296,7 +309,7 @@ function showFind(question: Question, focus: boolean, view?: MapView) {
   });
   const cancel = button('Cancel', cancelSelection, 'secondary');
   const actions = controls(skip);
-  const heading = mount('recall', `Find ${question.county.name}`, renderStage(question.stage), wrapMap(map.element), panel);
+  const heading = mount('recall', `Find ${question.county.name}`, wrapMap(map.element), renderStage(question.stage), panel);
   heading.classList.add('find-prompt');
   panel.append(actions, announcement);
   // Runs after the map’s own key handler, which consumes Enter on an arrow preview.
@@ -481,7 +494,7 @@ function showRecall(screen: Recall, focus: boolean) {
 function showNext(focus = true) {
   const owner = current();
   const { progress } = owner;
-  if (!progress) return;
+  if (!progress || owner.saving) return;
   const now = new Date();
   const due = getDue(progress, now, countyCodes);
   const reviews = due.filter(code => progress.cards[code]?.last_review);
@@ -491,7 +504,7 @@ function showNext(focus = true) {
     delete owner.screen;
     return showIdle(progress, focus, now);
   }
-  const stage = reviews.length ? `Review · ${reviews.length} due` : `New · ${due.length} remaining`;
+  const stage: Stage = reviews.length ? { kind: 'review', count: reviews.length } : { kind: 'new', count: due.length };
   owner.screen = { kind: 'recall', question: { county, stage } };
   showRecall(owner.screen, focus);
 }
